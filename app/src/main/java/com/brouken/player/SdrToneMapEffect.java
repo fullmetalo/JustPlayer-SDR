@@ -10,7 +10,6 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.effect.BaseGlShaderProgram;
 import androidx.media3.effect.GlEffect;
 import androidx.media3.effect.GlShaderProgram;
-import java.io.IOException;
 
 @UnstableApi
 public class SdrToneMapEffect implements GlEffect {
@@ -58,6 +57,10 @@ public class SdrToneMapEffect implements GlEffect {
             super(useHdr, 1);
             try {
                 glProgram = new GlProgram(VERTEX_SHADER, FRAGMENT_SHADER);
+                glProgram.setBufferAttribute(
+                        "aFramePosition",
+                        GlUtil.getNormalizedCoordinateBounds(),
+                        GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE);
             } catch (GlUtil.GlException e) {
                 throw new VideoFrameProcessingException(e);
             }
