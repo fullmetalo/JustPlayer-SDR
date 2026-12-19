@@ -20,7 +20,7 @@ public class SdrToneMapEffect implements GlEffect {
     @Override
     public GlShaderProgram toGlShaderProgram(Context context, boolean useHdr)
             throws VideoFrameProcessingException {
-        return new SdrToneMapShaderProgram(useHdr);
+        return new SdrToneMapShaderProgram();
     }
 
     private static final class SdrToneMapShaderProgram extends BaseGlShaderProgram {
@@ -39,22 +39,18 @@ public class SdrToneMapEffect implements GlEffect {
                 "varying vec2 vTexSamplingCoord;\n" +
                 "void main() {\n" +
                 "  vec4 color = texture2D(uTexSampler, vTexSamplingCoord);\n" +
-                "  // Passage en espace linéaire (gamma 2.2)\n" +
-                "  vec3 lin = pow(max(color.rgb, 0.0), vec3(2.2));\n" +
-                "  // Boost proportionnel au target-peak (référence SDR = 203 nits)\n" +
-                "  vec3 boosted = lin * uGain;\n" +
-                "  // Compression douce des hautes lumières (évite de cramer les blancs)\n" +
-                "  vec3 mapped = boosted / (1.0 + boosted * 0.35);\n" +
-                "  mapped = clamp(mapped * 1.35, 0.0, 1.0);\n" +
-                "  // Retour en gamma SDR\n" +
-                "  vec3 sdr = pow(mapped, vec3(1.0 / 2.2));\n" +
-                "  gl_FragColor = vec4(sdr, color.a);\n" +
+                "  vec3 c = max(color.rgb, 0.0);\n" +
+                "  vec3 boosted = (c * c) * uGain;\n" +
+                "  vec3 mapped = min((boosted / (1.0 + boosted * 0.35)) * 1.35, 1.0);\n" +
+                "  gl_FragColor = vec4(sqrt(mapped), color.a);\n" +
                 "}\n";
 
         private final GlProgram glProgram;
 
-        public SdrToneMapShaderProgram(boolean useHdr) throws VideoFrameProcessingException {
-            super(useHdr, 1);
+        public SdrToneMapShaderProgram() throws VideoFrameProcessingException {
+            // false = sortie 8-bit SDR (2x moins de bande passante mémoire que le 16-bit HDR)
+            // 2 = double-buffering pour éviter que le GPU n'attende entre deux images
+            super(/* useHdr= */ false, /* texturePoolCapacity= */ 2);
             try {
                 glProgram = new GlProgram(VERTEX_SHADER, FRAGMENT_SHADER);
                 glProgram.setBufferAttribute(
@@ -68,6 +64,11 @@ public class SdrToneMapEffect implements GlEffect {
 
         @Override
         public Size configure(int inputWidth, int inputHeight) {
+            // Plafonne le rendu du shader à 1080p (4x moins de pixels à calculer sur la box)
+            if (inputWidth > 1920) {
+                int outHeight = Math.round(inputHeight * (1920f / inputWidth));
+                return new Size(1920, outHeight);
+            }
             return new Size(inputWidth, inputHeight);
         }
 
@@ -77,7 +78,6 @@ public class SdrToneMapEffect implements GlEffect {
             try {
                 glProgram.use();
                 glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0);
-                // 203 nits = référence HDR->SDR standard. À 100 nits, gain = ~2.03x
                 float gain = 203.0f / Math.max(40.0f, targetPeakNits);
                 glProgram.setFloatUniform("uGain", gain);
                 glProgram.bindAttributesAndUniforms();
